@@ -1,3 +1,106 @@
-- name: gain_down_6
+# Hand-written metamorphic relations for RQ1: 6 families x 3 strengths = 18.
+# Expected relation for every MR: the predicted class stays the same.
+# Same structure as the LLM output, validated by the same MRSpec (src/audiomt/spec.py).
+# level: 1 = weak, 2 = medium, 3 = strong (the strong level is meant to find the breaking point).
+
+# 1. Volume down (attenuation only: +12 dB clips the signal, which is distortion, not "louder")
+- name: gain_down_6db
+  family: gain_down
+  level: 1
   ops: [{op: gain, db: -6}]
-  rationale: The same sound recorded farther from the microphone
+  rationale: The same sound recorded a little farther from the microphone.
+- name: gain_down_12db
+  family: gain_down
+  level: 2
+  ops: [{op: gain, db: -12}]
+  rationale: The same sound recorded farther from the microphone.
+- name: gain_down_20db
+  family: gain_down
+  level: 3
+  ops: [{op: gain, db: -20}]
+  rationale: The same sound recorded far from the microphone.
+
+# 2. White noise at a given signal-to-noise ratio
+- name: white_noise_snr30
+  family: white_noise
+  level: 1
+  ops: [{op: noise, color: white, snr_db: 30}]
+  rationale: Faint device hiss under the sound.
+- name: white_noise_snr20
+  family: white_noise
+  level: 2
+  ops: [{op: noise, color: white, snr_db: 20}]
+  rationale: Clearly audible background noise, as from a cheap microphone.
+- name: white_noise_snr10
+  family: white_noise
+  level: 3
+  ops: [{op: noise, color: white, snr_db: 10}]
+  rationale: A noisy environment where the sound is still the loudest part.
+
+# 3. Silence at the start (the end is cut to keep the length, so level 3 may lose part of the sound)
+- name: silence_start_0_5s
+  family: silence_start
+  level: 1
+  ops: [{op: pad_silence, seconds: 0.5}]
+  rationale: The recording started half a second earlier.
+- name: silence_start_1s
+  family: silence_start
+  level: 2
+  ops: [{op: pad_silence, seconds: 1}]
+  rationale: The recording started one second earlier.
+- name: silence_start_2s
+  family: silence_start
+  level: 3
+  ops: [{op: pad_silence, seconds: 2}]
+  rationale: The recording started two seconds earlier; the last two seconds are cut.
+
+# 4. Circular time shift
+- name: time_shift_0_5s
+  family: time_shift
+  level: 1
+  ops: [{op: shift, seconds: 0.5}]
+  rationale: The sound happens half a second later within the clip.
+- name: time_shift_1s
+  family: time_shift
+  level: 2
+  ops: [{op: shift, seconds: 1}]
+  rationale: The sound happens one second later within the clip.
+- name: time_shift_2s
+  family: time_shift
+  level: 3
+  ops: [{op: shift, seconds: 2}]
+  rationale: The sound happens two seconds later within the clip.
+
+# 5. Downsample and upsample back (removes content above half the new rate)
+- name: resample_16khz
+  family: resample
+  level: 1
+  ops: [{op: resample, sr_hz: 16000}]
+  rationale: A device that records at 16 kHz.
+- name: resample_8khz
+  family: resample
+  level: 2
+  ops: [{op: resample, sr_hz: 8000}]
+  rationale: Telephone-quality audio.
+- name: resample_4khz
+  family: resample
+  level: 3
+  ops: [{op: resample, sr_hz: 4000}]
+  rationale: Very low bandwidth; high-pitched sounds lose most of their content.
+
+# 6. MP3 compression and decoding
+- name: mp3_128kbps
+  family: mp3
+  level: 1
+  ops: [{op: mp3, kbps: 128}]
+  rationale: A typical upload to a website.
+- name: mp3_64kbps
+  family: mp3
+  level: 2
+  ops: [{op: mp3, kbps: 64}]
+  rationale: Low-quality streaming.
+- name: mp3_32kbps
+  family: mp3
+  level: 3
+  ops: [{op: mp3, kbps: 32}]
+  rationale: Heavy compression with audible artefacts.
