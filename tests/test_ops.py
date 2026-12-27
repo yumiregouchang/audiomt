@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -36,6 +37,53 @@ def test_identities():
     assert np.allclose(resample(Y, SR, SR), Y, atol=1e-6)
 
 
+def valid_params(d):
+    """Hypothesis strategy: any parameter values the op accepts."""
+    return st.fixed_dictionaries(
+        {k: st.sampled_from(p.choices) if p.choices else st.floats(p.lo, p.hi) for k, p in d.params.items()}
+    )
+
+
+FAST_OPS = [name for name in OPS if name != "mp3"]  # mp3 runs ffmpeg; tested on its own below
+
+
+@pytest.mark.parametrize("name", FAST_OPS)
+@settings(max_examples=10, deadline=None)
+@given(data=st.data())
+def test_any_valid_params_keep_length_and_finite(name, data):
+    d = OPS[name]
+    out = d.fn(Y, SR, **data.draw(valid_params(d)))
+    assert out.shape == Y.shape
+    assert np.isfinite(out).all()
+
+
+# op: (parameters that should leave the signal unchanged, tolerance)
+NO_CHANGE = {
+    "gain": ({"db": 0}, 0),
+    "reverb": ({"rt60_s": 0.5, "wet": 0}, 0),
+    "pad_silence": ({"seconds": 0}, 0),
+    "shift": ({"seconds": 0}, 0),
+    "resample": ({"sr_hz": SR}, 1e-6),
+    "lowpass": ({"cutoff_hz": 10000}, 0.02),
+    "highpass": ({"cutoff_hz": 20}, 0.02),
+    "time_stretch": ({"rate": 1.0}, 0.02),
+    "pitch_shift": ({"semitones": 0}, 0.02),
+}
+
+
+@pytest.mark.parametrize("name", NO_CHANGE)
+def test_no_change_params_return_the_input(name):
+    params, tol = NO_CHANGE[name]
+    out = OPS[name].fn(Y, SR, **params)
+    edge = SR // 10  # zero-phase filters ring in the first and last few milliseconds; compare the rest
+    assert np.allclose(out[edge:-edge], Y[edge:-edge], atol=tol)
+
+
+def test_every_op_has_a_property_test():
+    """A new op in OPS must also get a no-change test (or a dedicated one, like noise and mp3)."""
+    assert set(OPS) == set(NO_CHANGE) | {"noise", "mp3"}
+
+
 def test_llm_reply_is_validated_not_executed():
     reply = """```json
     [{"name": "distant_recording", "ops": [{"op": "lowpass", "cutoff_hz": 4000}, {"op": "gain", "db": -9}],
@@ -49,3 +97,9 @@ def test_llm_reply_is_validated_not_executed():
     out = valid[0].apply(Y, SR)
     assert out.shape == Y.shape and out.dtype == np.float32
     assert "pitch_shift" in operation_catalog()
+
+
+def test_mp3_keeps_length_and_loudness():
+    out = OPS["mp3"].fn(Y, SR, kbps=128)
+    assert out.shape == Y.shape and np.isfinite(out).all()
+    assert abs(10 * np.log10(np.mean(out ** 2) / np.mean(Y ** 2))) < 1
