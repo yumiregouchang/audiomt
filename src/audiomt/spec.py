@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
+import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from audiomt.ops import OPS
@@ -25,6 +27,10 @@ class MRSpec(BaseModel):
     expected: Literal["same_label"] = "same_label"
     applies_to: Literal["all"] | list[str] = "all"
     rationale: str = Field(max_length=300)
+    # Optional, for hand-written MRs: which family of transformations and how strong (1 weak .. 3 strong).
+    # The analysis uses them to find each family's breaking point. LLM-generated MRs leave them empty.
+    family: str | None = Field(default=None, pattern=r"^[a-z0-9_]{3,40}$")
+    level: int | None = Field(default=None, ge=1, le=3)
 
     @field_validator("ops")
     @classmethod
@@ -65,6 +71,23 @@ def parse_llm_reply(text: str) -> tuple[list[MRSpec], list[dict]]:
         except ValidationError as e:
             rejected.append({"stage": "schema", "index": i, "reason": e.errors()[0]["msg"]})
     return valid, rejected
+
+
+def load_mr_file(path: Path | str) -> list[MRSpec]:
+    """Load and validate a YAML list of MRs (e.g. configs/hand_mrs.yaml); report every problem at once."""
+    items = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or []
+    specs, problems = [], []
+    for i, item in enumerate(items):
+        try:
+            specs.append(MRSpec.model_validate(item))
+        except ValidationError as e:
+            name = item.get("name", f"#{i}") if isinstance(item, dict) else f"#{i}"
+            problems.append(f"{name}: {e.errors()[0]['msg']}")
+    names = [m.name for m in specs]
+    problems += [f"{n}: duplicate name" for n in sorted({n for n in names if names.count(n) > 1})]
+    if problems:
+        raise ValueError(f"{path}: " + "; ".join(problems))
+    return specs
 
 
 def operation_catalog() -> str:
