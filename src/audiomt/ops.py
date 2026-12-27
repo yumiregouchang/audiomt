@@ -5,11 +5,16 @@ OPS is the single source of truth: the validator and the LLM prompt are both gen
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import librosa
 import numpy as np
+import soundfile as sf
 from scipy.signal import butter, fftconvolve, resample_poly, sosfiltfilt
 
 
@@ -77,11 +82,25 @@ def resample(y, sr, sr_hz):
     return fit_length(resample_poly(resample_poly(y, sr_hz // g, sr // g), sr // g, sr_hz // g), len(y))
 
 
+def mp3(y, sr, kbps):
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise RuntimeError("ffmpeg not found: run `conda activate thesis-a` first")
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b, c = (os.path.join(tmp, f) for f in ("in.wav", "mid.mp3", "out.wav"))
+        sf.write(a, y, sr, subtype="PCM_16")
+        q = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+        subprocess.run(q + ["-i", a, "-b:a", f"{int(kbps)}k", b], check=True)
+        subprocess.run(q + ["-i", b, "-ar", str(sr), "-ac", "1", c], check=True)
+        out, _ = sf.read(c, dtype="float32")
+    return fit_length(out, len(y))
+
+
 @dataclass(frozen=True)
 class Param:
     lo: float | None = None
     hi: float | None = None
-    choices: tuple[str, ...] = ()
+    choices: tuple[str | int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,4 +122,5 @@ OPS: dict[str, OpDef] = {
     "pad_silence": OpDef(pad_silence, "insert silence at the start", {"seconds": Param(0, 2)}),
     "shift": OpDef(shift, "circular time shift", {"seconds": Param(-2.5, 2.5)}),
     "resample": OpDef(resample, "downsample and upsample back", {"sr_hz": Param(4000, 32000)}),
+    "mp3": OpDef(mp3, "MP3 compress and decode back", {"kbps": Param(choices=(32, 64, 96, 128, 192))}),
 }
